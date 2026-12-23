@@ -46,7 +46,7 @@ func (t *Terminal) motionLoop() {
 func (t *Terminal) stepMotion(dt float64) {
 	if t.motion.Mode == "track" { // 轨迹回放：位置/速度/方向/海拔来自导入的路线
 		t.stepReplay(dt)
-		if t.alarmWord()&(1<<4|1<<5) == 0 {
+		if t.gnssOK() {
 			t.sats = 10 + rand.Intn(6)
 		} else {
 			t.sats = 0
@@ -71,7 +71,7 @@ func (t *Terminal) stepMotion(dt float64) {
 		if acc {
 			t.speed = math.Max(0, math.Min(220, t.speed+t.motion.DSpeed*dt))
 			t.dir = math.Mod(t.dir+t.motion.DDir*dt+360, 360)
-			if gnssOK := t.alarmWord()&(1<<4|1<<5) == 0; gnssOK {
+			if t.gnssOK() {
 				nLat := math.Max(-89.9, math.Min(89.9, t.Lat+t.motion.DLat*dt))
 				nLng := math.Max(-179.9, math.Min(179.9, t.Lng+t.motion.DLng*dt))
 				stepM := distM(t.Lat, t.Lng, nLat, nLng)
@@ -85,8 +85,10 @@ func (t *Terminal) stepMotion(dt float64) {
 					}
 					t.markDirty()
 				}
+				t.sats = 10 + rand.Intn(6)
+			} else {
+				t.sats = 0
 			}
-			t.sats = 10 + rand.Intn(6)
 			t.signal = 20 + rand.Intn(10)
 		}
 		return
@@ -111,7 +113,7 @@ func (t *Terminal) stepMotion(dt float64) {
 			t.dir = bearing(t.Lat, t.Lng, wp[0], wp[1])
 		}
 	}
-	gnssOK := t.alarmWord()&(1<<4|1<<5) == 0
+	gnssOK := t.gnssOK()
 	if d > 0 && gnssOK {
 		t.Lat, t.Lng = moveBy(t.Lat, t.Lng, t.dir, d)
 		t.track = append(t.track, [2]float64{t.Lng, t.Lat})

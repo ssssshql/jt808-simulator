@@ -133,6 +133,7 @@ func (t *Terminal) Do(typ string, p map[string]any) error {
 			t.markDirty()
 		}
 		t.contDrive, t.parkSec, t.overSec = 0, 0, 0
+		t.syncSats()
 		t.mu.Unlock()
 		t.reportNow()
 	case "send":
@@ -447,6 +448,16 @@ func (t *Terminal) setBit(typ string, bit int, on bool) error {
 			t.mu.Unlock()
 			return fmt.Errorf("「%s」由模拟器根据位置/速度计算，不能手动设置", names[bit])
 		}
+		if bit == 1 {
+			if on && t.alarmWord()&(1<<4|1<<5) != 0 {
+				t.mu.Unlock()
+				return fmt.Errorf("存在 GNSS 模块故障/天线未接报警，无法设为已定位")
+			}
+			t.Unlocated = !on
+			t.syncSats()
+			t.markDirty()
+			break
+		}
 		flip(&t.StatusOn)
 		t.markDirty()
 	case "setAlarm":
@@ -461,6 +472,9 @@ func (t *Terminal) setBit(typ string, bit int, on bool) error {
 		if bit == 0 && on { // 紧急报警需人工确认：附带 0x04 报警事件 ID
 			t.alarmSeq++
 			t.pendEvt = t.alarmSeq
+		}
+		if bit == 4 || bit == 5 {
+			t.syncSats()
 		}
 	case "setVideoAlarm":
 		flip(&t.videoMan)

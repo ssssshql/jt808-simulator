@@ -21,7 +21,7 @@ const help = `
   drive [速度] / circle [速度] / route [速度] / stop   运动模式
   mileage <km> / fuel <L>
 状态与报警
-  status <位> on|off        状态位（0 ACC，12 车门加锁，13 门1 ...）
+  status <位> on|off        状态位（0 ACC，1 已定位，12 车门加锁，13 门1 ...）
   alarm <位> on|off         报警位（0 紧急 1 超速 2 疲劳 29 碰撞侧翻 ...）
   video <位> on|off         视频报警位          clear   清除全部报警
   adas [kind type level files]   主动安全报警，kind=adas/dsm/tpms/bsd
