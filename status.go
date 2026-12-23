@@ -23,8 +23,8 @@ var statusNames = map[int]string{0: "ACC 开", 1: "已定位", 2: "南纬", 3: "
 	14: "门2(中门)开", 15: "门3(后门)开", 16: "门4(驾驶席门)开", 17: "门5 开", 18: "GPS 定位", 19: "北斗定位",
 	20: "GLONASS 定位", 21: "Galileo 定位", 22: "车辆行驶中"}
 
-// 由模拟器计算、不允许手动设置的状态位
-const statusComputed = 1<<1 | 1<<2 | 1<<3 | 1<<22
+// 由模拟器计算、不允许手动设置的状态位（南纬、西经、车辆行驶中）
+const statusComputed = 1<<2 | 1<<3 | 1<<22
 
 var alarmNames = map[int]string{0: "紧急报警", 1: "超速报警", 2: "疲劳驾驶报警", 3: "危险驾驶行为报警", 4: "GNSS 模块故障",
 	5: "GNSS 天线未接或剪断", 6: "GNSS 天线短路", 7: "主电源欠压", 8: "主电源掉电", 9: "显示器故障", 10: "TTS 模块故障",
@@ -60,10 +60,24 @@ func bits(names map[int]string, v uint32) []Bit {
 	return out
 }
 
+// gnssOK 是否具备有效 GNSS 定位（未手动取消定位，且无 GNSS 模块故障/天线未接报警）。调用方持有 t.mu
+func (t *Terminal) gnssOK() bool {
+	return !t.Unlocated && t.alarmWord()&(1<<4|1<<5) == 0
+}
+
+// syncSats 按当前 GNSS 状态同步卫星数（切换定位/GNSS 报警后立即上报时与状态位一致）。调用方持有 t.mu
+func (t *Terminal) syncSats() {
+	if !t.gnssOK() {
+		t.sats = 0
+	} else if t.sats < 3 {
+		t.sats = 12
+	}
+}
+
 // statusWord 调用方持有 t.mu
 func (t *Terminal) statusWord() uint32 {
-	s := t.StatusOn &^ statusComputed
-	if t.alarmWord()&(1<<4|1<<5) == 0 && t.sats >= 3 {
+	s := t.StatusOn &^ (statusComputed | 1<<1)
+	if t.gnssOK() && t.sats >= 3 {
 		s |= 1 << 1
 	}
 	if t.Lat < 0 {
@@ -134,6 +148,9 @@ func (t *Terminal) lockAlarm(bit int, lock bool, on *bool) error {
 		t.AlarmLock &^= m
 		t.AlarmLockOn &^= m
 		t.logf("报警位 %d「%s」已解锁，恢复自动判定", bit, alarmNames[bit])
+	}
+	if bit == 4 || bit == 5 {
+		t.syncSats()
 	}
 	t.markDirty()
 	t.mu.Unlock()

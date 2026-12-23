@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -393,5 +394,98 @@ steps:
 	}
 	if code := runScenarioCLI(write("bad.yaml", "steps: [{action: nope}]"), cfg, 0); code != 2 {
 		t.Fatalf("无效场景应返回 2，得到 %d", code)
+	}
+}
+
+func TestUnlocatedStatusBit(t *testing.T) {
+	t.Cleanup(func() { stateDir = "state" })
+	stateDir = t.TempDir()
+	Quiet = true
+	term := NewTerminal(Config{Phone: "13900000022"})
+
+	findStatus := func(bit int) Bit {
+		for _, b := range term.State()["status"].([]Bit) {
+			if b.Bit == bit {
+				return b
+			}
+		}
+		t.Fatalf("状态位 %d 不存在", bit)
+		return Bit{}
+	}
+
+	if b := findStatus(1); !b.On || b.Auto {
+		t.Fatalf("默认应已定位且可手动切换: %+v", b)
+	}
+
+	// 取消已定位：状态位 bit1 清零、卫星数归零、0200 基本速度归零、运动模式不推进经纬度
+	if err := term.Do("setStatus", map[string]any{"bit": 1, "on": 0}); err != nil {
+		t.Fatal(err)
+	}
+	if b := findStatus(1); b.On || b.Auto {
+		t.Fatalf("取消后应为未定位: %+v", b)
+	}
+	term.mu.Lock()
+	term.speed = 60
+	lat0, lng0 := term.Lat, term.Lng
+	term.motion.Mode = "drive"
+	term.stepMotion(1)
+	lat1, lng1, sats := term.Lat, term.Lng, term.sats
+	body := term.locBody(nil)
+	term.save()
+	term.mu.Unlock()
+	if sats != 0 || lat1 != lat0 || lng1 != lng0 {
+		t.Fatalf("未定位时不应推进坐标且卫星数应为 0: sats=%d (%v,%v)->(%v,%v)", sats, lat0, lng0, lat1, lng1)
+	}
+	if st := binary.BigEndian.Uint32(body[4:8]); st&(1<<1) != 0 {
+		t.Fatalf("0200 状态位 bit1 应为 0: %08X", st)
+	}
+	if spd := binary.BigEndian.Uint16(body[18:20]); spd != 0 {
+		t.Fatalf("未定位时 0200 速度应为 0: %d", spd)
+	}
+	if a31 := findAttr(body, 0x31); len(a31) != 1 || a31[0] != 0 {
+		t.Fatalf("0x31 卫星数应为 0: %v", a31)
+	}
+
+	// 持久化与档案导出/导入保留未定位状态
+	re := NewTerminal(Config{Phone: "13900000022"})
+	re.mu.Lock()
+	reUnloc, reSats, reSt := re.Unlocated, re.sats, re.statusWord()
+	re.mu.Unlock()
+	if !reUnloc || reSats != 0 || reSt&(1<<1) != 0 {
+		t.Fatalf("重启后应保留未定位状态: unloc=%v sats=%d st=%08X", reUnloc, reSats, reSt)
+	}
+	prof := term.exportProfile()
+	imp := NewTerminal(Config{Phone: "13900000023"})
+	if err := imp.importProfile(prof); err != nil {
+		t.Fatal(err)
+	}
+	imp.mu.Lock()
+	impSt := imp.statusWord()
+	imp.mu.Unlock()
+	if impSt&(1<<1) != 0 {
+		t.Fatalf("导入档案后应保留未定位状态: %08X", impSt)
+	}
+
+	// 恢复已定位，并验证 GNSS 故障报警的联动与校验
+	if err := term.Do("setStatus", map[string]any{"bit": 1, "on": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if !findStatus(1).On {
+		t.Fatal("重新开启后应恢复已定位")
+	}
+	if err := term.Do("setAlarm", map[string]any{"bit": 4, "on": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if findStatus(1).On {
+		t.Fatal("GNSS 模块故障时应自动变为未定位")
+	}
+	if err := term.Do("setStatus", map[string]any{"bit": 1, "on": 1}); err == nil {
+		t.Fatal("GNSS 故障报警期间不应允许设为已定位")
+	}
+	if err := term.Do("clearAlarms", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !findStatus(1).On {
+		t.Fatal("清除 GNSS 故障报警后应自动恢复已定位")
 	}
 }

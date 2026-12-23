@@ -27,7 +27,7 @@ function renderRing(s) {
 const OV_STATUS = [0, 1, 4, 10, 11, 12, 13, 15, 18, 19];
 const OV_ALARM = [0, 1, 2, 3, 5, 7, 8, 13, 14, 20, 29];
 const OV_SHORT = { 3: '危险驾驶', 4: 'GNSS 故障', 5: '天线未接/剪断', 6: '天线短路' };
-const COMPUTED = new Set([1, 2, 3, 22]);   // 状态位中由模拟器根据位置/速度计算的位（后端 Bit.auto 也会标出）
+const COMPUTED = new Set([2, 3, 22]);   // 状态位中由模拟器根据位置/速度计算的位（后端 Bit.auto 也会标出）
 const AUTO_TIP = '由模拟器自动判定';
 // 位的提示文本：自动判定 / 已锁定
 function bitTip(b, ro) {

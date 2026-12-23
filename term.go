@@ -122,6 +122,7 @@ type Saved struct {
 	Mileage     float64          `json:"mileage"` // km
 	Fuel        float64          `json:"fuel"`    // L
 	StatusOn    uint32           `json:"statusOn"`
+	Unlocated   bool             `json:"unlocated,omitempty"` // 手动取消「已定位」状态位，模拟未定位
 	Areas       []Area           `json:"areas"`
 	Phonebook   []map[string]any `json:"phonebook"`
 	Events      map[int]string   `json:"events"`

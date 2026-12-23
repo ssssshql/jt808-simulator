@@ -93,6 +93,7 @@ func (t *Terminal) load() {
 		s.Menus = map[int]string{}
 	}
 	t.Saved = s
+	t.syncSats()
 	if s.Motion.Mode != "" {
 		t.motion.Mode = s.Motion.Mode
 	}
@@ -153,6 +154,7 @@ type Profile struct {
 	Mileage   float64          `json:"mileage"`
 	Fuel      float64          `json:"fuel"`
 	StatusOn  uint32           `json:"statusOn"`
+	Unlocated bool             `json:"unlocated,omitempty"`
 	ExtSignal uint32           `json:"extSignal"`
 	IOStatus  uint16           `json:"ioStatus"`
 	Analog    [2]int           `json:"analog"`
@@ -175,7 +177,7 @@ func (t *Terminal) exportProfile() Profile {
 	defer t.mu.Unlock()
 	s := &t.Saved
 	return Profile{Format: profileFormat, Exported: time.Now().Format(time.RFC3339), Cfg: s.Cfg, Params: s.Params,
-		Lng: s.Lng, Lat: s.Lat, Mileage: s.Mileage, Fuel: s.Fuel, StatusOn: s.StatusOn, ExtSignal: s.ExtSignal,
+		Lng: s.Lng, Lat: s.Lat, Mileage: s.Mileage, Fuel: s.Fuel, StatusOn: s.StatusOn, Unlocated: s.Unlocated, ExtSignal: s.ExtSignal,
 		IOStatus: s.IOStatus, Analog: s.Analog, Driver: s.Driver, Rec: s.Rec, Areas: s.Areas, Phonebook: s.Phonebook,
 		Events: s.Events, Menus: s.Menus, PlatRSA: s.PlatRSA, Replay: s.Replay, Tires: s.Tires, CabinTemp: s.CabinTemp}
 }
@@ -218,7 +220,7 @@ func (t *Terminal) importProfile(p Profile) error {
 	if p.Lng != 0 || p.Lat != 0 {
 		s.Lng, s.Lat = p.Lng, p.Lat
 	}
-	s.Mileage, s.Fuel, s.StatusOn = p.Mileage, p.Fuel, p.StatusOn
+	s.Mileage, s.Fuel, s.StatusOn, s.Unlocated = p.Mileage, p.Fuel, p.StatusOn, p.Unlocated
 	s.Tires, s.CabinTemp = p.Tires, p.CabinTemp
 	s.ExtSignal, s.IOStatus, s.Analog = p.ExtSignal, p.IOStatus, p.Analog
 	if p.Driver.Name != "" {
@@ -245,6 +247,7 @@ func (t *Terminal) importProfile(p Profile) error {
 	}
 	t.Cfg.Plate = firstNonEmpty(t.Cfg.Plate, params[0x0083]) // 车牌以 cfg 为准，0x0083 随之同步
 	t.fillDefaults()
+	t.syncSats()
 	t.phone.Store(t.Cfg.Phone)
 	t.save()
 	t.logf("已导入终端档案 phone=%s（参数 %d 项，区域 %d 个）", t.Cfg.Phone, len(t.Params), len(t.Areas))
